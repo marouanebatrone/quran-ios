@@ -39,34 +39,25 @@ jobs:
         xcrun xcodebuild -derivedDataPath "$DERIVED_DATA" build-for-testing -scheme QuranEngine-Package \
           -sdk iphonesimulator -destination "id=$TEST_SIMULATOR" 2>&1 | xcbeautify --renderer github-actions
 
-    - name: Navigation target tests, once
+    - name: Cold line page timeline, 3 times
       continue-on-error: true
       run: |
         set -o pipefail
         xcrun xcodebuild -derivedDataPath "$DERIVED_DATA" test-without-building -scheme QuranEngine-Package \
           -sdk iphonesimulator -destination "id=$TEST_SIMULATOR" \
-          -only-testing:QuranImageFeatureTests/ContentNavigationTargetTests \
-          -resultBundlePath results/navigation-target.xcresult 2>&1 | xcbeautify --renderer github-actions
+          -only-testing:QuranImageFeatureTests/LinePageColdStartTimingTests/testColdTimeline \
+          -test-iterations 3 \
+          -resultBundlePath results/cold-timeline.xcresult 2>&1 | tee results/cold-timeline.log | grep -E '\[timing\]|Test Case|\*\* TEST'
 
-    - name: Line-image resize test, 50 times
+    - name: Cold line page timeline after an ink warm-up, 2 times
       continue-on-error: true
       run: |
         set -o pipefail
         xcrun xcodebuild -derivedDataPath "$DERIVED_DATA" test-without-building -scheme QuranEngine-Package \
           -sdk iphonesimulator -destination "id=$TEST_SIMULATOR" \
-          -only-testing:QuranImageFeatureTests/ContentScrollingTests/testLineImagesKeepTheReaderPositionWhenResizedAfterTheyScroll \
-          -test-iterations 50 \
-          -resultBundlePath results/line-image-resize.xcresult 2>&1 | xcbeautify --renderer github-actions
-
-    - name: Sign-in nudge tests, 50 times
-      continue-on-error: true
-      run: |
-        set -o pipefail
-        xcrun xcodebuild -derivedDataPath "$DERIVED_DATA" test-without-building -scheme QuranEngine-Package \
-          -sdk iphonesimulator -destination "id=$TEST_SIMULATOR" \
-          -only-testing:FeaturesSupportTests/SyncSignInNudgeTests \
-          -test-iterations 50 \
-          -resultBundlePath results/sign-in-nudge.xcresult 2>&1 | xcbeautify --renderer github-actions
+          -only-testing:QuranImageFeatureTests/LinePageColdStartTimingTests/testColdTimelineAfterInkWarmUp \
+          -test-iterations 2 \
+          -resultBundlePath results/warm-timeline.xcresult 2>&1 | tee results/warm-timeline.log | grep -E '\[timing\]|Test Case|\*\* TEST'
 
     - name: Summarize
       if: always()
@@ -87,5 +78,7 @@ jobs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: flaky-check-summaries
-        path: results/*.json
+        path: |
+          results/*.json
+          results/*.log
         if-no-files-found: ignore
