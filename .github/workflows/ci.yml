@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'ci/flaky-after'
   pull_request:
 
 permissions:
