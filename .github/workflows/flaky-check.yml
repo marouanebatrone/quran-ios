@@ -39,34 +39,28 @@ jobs:
         xcrun xcodebuild -derivedDataPath "$DERIVED_DATA" build-for-testing -scheme QuranEngine-Package \
           -sdk iphonesimulator -destination "id=$TEST_SIMULATOR" 2>&1 | xcbeautify --renderer github-actions
 
-    - name: Navigation target tests, once
+    - name: Line-image resize test, cold, in 6 fresh test processes
       continue-on-error: true
       run: |
-        set -o pipefail
-        xcrun xcodebuild -derivedDataPath "$DERIVED_DATA" test-without-building -scheme QuranEngine-Package \
-          -sdk iphonesimulator -destination "id=$TEST_SIMULATOR" \
-          -only-testing:QuranImageFeatureTests/ContentNavigationTargetTests \
-          -resultBundlePath results/navigation-target.xcresult 2>&1 | xcbeautify --renderer github-actions
+        for run in 1 2 3 4 5 6; do
+          echo "######## cold process $run"
+          xcrun xcodebuild -derivedDataPath "$DERIVED_DATA" test-without-building -scheme QuranEngine-Package \
+            -sdk iphonesimulator -destination "id=$TEST_SIMULATOR" \
+            -only-testing:QuranImageFeatureTests/ContentScrollingTests/testLineImagesKeepTheReaderPositionWhenResizedAfterTheyScroll \
+            -resultBundlePath "results/cold-$run.xcresult" > "results/cold-$run.log" 2>&1
+          echo "xcodebuild exit $?"
+          grep -E '\[probe\]|error:|Test Case .* (passed|failed)' "results/cold-$run.log" | cut -c1-260
+        done
 
-    - name: Line-image resize test, 50 times
+    - name: Line-image resize test, 3 times in one process
       continue-on-error: true
       run: |
-        set -o pipefail
         xcrun xcodebuild -derivedDataPath "$DERIVED_DATA" test-without-building -scheme QuranEngine-Package \
           -sdk iphonesimulator -destination "id=$TEST_SIMULATOR" \
           -only-testing:QuranImageFeatureTests/ContentScrollingTests/testLineImagesKeepTheReaderPositionWhenResizedAfterTheyScroll \
-          -test-iterations 50 \
-          -resultBundlePath results/line-image-resize.xcresult 2>&1 | xcbeautify --renderer github-actions
-
-    - name: Sign-in nudge tests, 50 times
-      continue-on-error: true
-      run: |
-        set -o pipefail
-        xcrun xcodebuild -derivedDataPath "$DERIVED_DATA" test-without-building -scheme QuranEngine-Package \
-          -sdk iphonesimulator -destination "id=$TEST_SIMULATOR" \
-          -only-testing:FeaturesSupportTests/SyncSignInNudgeTests \
-          -test-iterations 50 \
-          -resultBundlePath results/sign-in-nudge.xcresult 2>&1 | xcbeautify --renderer github-actions
+          -test-iterations 3 -resultBundlePath results/warm.xcresult > results/warm.log 2>&1
+        echo "xcodebuild exit $?"
+        grep -E '\[probe\]|error:|Test Case .* (passed|failed)' results/warm.log | cut -c1-260
 
     - name: Summarize
       if: always()
@@ -87,5 +81,7 @@ jobs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: flaky-check-summaries
-        path: results/*.json
+        path: |
+          results/*.json
+          results/*.log
         if-no-files-found: ignore

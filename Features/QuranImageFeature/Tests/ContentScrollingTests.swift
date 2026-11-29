@@ -159,23 +159,41 @@ final class ContentScrollingTests: XCTestCase {
         #else
         let view = ContentLineView(viewModel: model)
         #endif
+        Self.probeT0 = CFAbsoluteTimeGetCurrent()
+        probe("hosting")
         let host = host(view)
         defer { host.window.isHidden = true }
+        probe("hosted")
         let scrollView = try XCTUnwrap(findScrollView(in: host.controller.view))
-        await waitUntil("Line images scroll to \(ayah)", diagnostics: { "offset=\(scrollView.contentOffset)" }) {
-            model.scrollToVerse == ayah && scrollView.contentOffset.y > 0
+        let state = {
+            "offset=\(scrollView.contentOffset) scrollToVerse=\(model.scrollToVerse.map { "\($0)" } ?? "nil") "
+                + "assets=\(model.assets != nil) spans=\(model.geometryData.highlightSpans.count)"
         }
+        await waitUntil("Line images scroll to \(ayah)", diagnostics: state) {
+            let done = model.scrollToVerse == ayah && scrollView.contentOffset.y > 0
+            self.probe("poll \(done) " + state())
+            return done
+        }
+        probe("wait ended " + state())
 
         try beginReaderDrag(in: host.controller.view)
         scrollToTop(scrollView)
         resize(host, to: CGSize(width: 700, height: 320))
+        probe("resized " + state())
         await settle()
+        probe("settled " + state())
 
         XCTAssertNil(model.scrollToVerse)
         XCTAssertEqual(scrollView.contentOffset.y, -scrollView.adjustedContentInset.top, accuracy: 1)
     }
 
     private var animationsWereEnabled = true
+    private static var probeT0 = CFAbsoluteTimeGetCurrent()
+
+    /// CI-only probe, never for a pull request.
+    private func probe(_ message: String) {
+        print(String(format: "[probe] %6.3f s  ", CFAbsoluteTimeGetCurrent() - Self.probeT0) + message)
+    }
 
     private struct ScrolledPageImage {
         let model: ContentImageViewModel
