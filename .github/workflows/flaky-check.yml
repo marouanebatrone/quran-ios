@@ -42,6 +42,8 @@ jobs:
     - name: Line-image resize test, cold, in 6 fresh test processes
       continue-on-error: true
       run: |
+        set +e
+        mkdir -p results
         for run in 1 2 3 4 5 6; do
           echo "######## cold process $run"
           xcrun xcodebuild -derivedDataPath "$DERIVED_DATA" test-without-building -scheme QuranEngine-Package \
@@ -55,6 +57,8 @@ jobs:
     - name: Line-image resize test, 3 times in one process
       continue-on-error: true
       run: |
+        set +e
+        mkdir -p results
         xcrun xcodebuild -derivedDataPath "$DERIVED_DATA" test-without-building -scheme QuranEngine-Package \
           -sdk iphonesimulator -destination "id=$TEST_SIMULATOR" \
           -only-testing:QuranImageFeatureTests/ContentScrollingTests/testLineImagesKeepTheReaderPositionWhenResizedAfterTheyScroll \
@@ -65,6 +69,7 @@ jobs:
     - name: Summarize
       if: always()
       run: |
+        shopt -s nullglob
         for bundle in results/*.xcresult; do
           name="$(basename "$bundle" .xcresult)"
           xcrun xcresulttool get test-results summary --path "$bundle" --compact > "results/$name.summary.json" || true
