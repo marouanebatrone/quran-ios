@@ -1,0 +1,91 @@
+name: Flaky check
+
+# CI-only, for the fork: runs the tests that fail at random on main many times, before and after the fixes.
+on:
+  push:
+    branches:
+      - 'ci/flaky-*'
+
+permissions:
+  contents: read
+
+jobs:
+  FlakyCheck:
+    runs-on: xcode-27
+    timeout-minutes: 75
+
+    env:
+      QURAN_SYNC: QURAN_SYNC
+      DERIVED_DATA: .build/DerivedData/sync
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Setting up Xcode
+      run: sudo xcode-select -s "/Applications/Xcode_27.2.app"
+
+    - name: Boot the test simulator
+      run: echo "TEST_SIMULATOR=$(Tools/boot-test-simulator.sh 'iPhone 17e')" >> "$GITHUB_ENV"
+
+    - name: Install xcbeautify
+      run: brew install xcbeautify
+
+    - name: Wait for the test simulator
+      run: xcrun simctl bootstatus "$TEST_SIMULATOR"
+
+    - name: Build for testing
+      run: |
+        set -o pipefail
+        xcrun xcodebuild -derivedDataPath "$DERIVED_DATA" build-for-testing -scheme QuranEngine-Package \
+          -sdk iphonesimulator -destination "id=$TEST_SIMULATOR" 2>&1 | xcbeautify --renderer github-actions
+
+    - name: Navigation target tests, once
+      continue-on-error: true
+      run: |
+        set -o pipefail
+        xcrun xcodebuild -derivedDataPath "$DERIVED_DATA" test-without-building -scheme QuranEngine-Package \
+          -sdk iphonesimulator -destination "id=$TEST_SIMULATOR" \
+          -only-testing:QuranImageFeatureTests/ContentNavigationTargetTests \
+          -resultBundlePath results/navigation-target.xcresult 2>&1 | xcbeautify --renderer github-actions
+
+    - name: Line-image resize test, 50 times
+      continue-on-error: true
+      run: |
+        set -o pipefail
+        xcrun xcodebuild -derivedDataPath "$DERIVED_DATA" test-without-building -scheme QuranEngine-Package \
+          -sdk iphonesimulator -destination "id=$TEST_SIMULATOR" \
+          -only-testing:QuranImageFeatureTests/ContentScrollingTests/testLineImagesKeepTheReaderPositionWhenResizedAfterTheyScroll \
+          -test-iterations 50 \
+          -resultBundlePath results/line-image-resize.xcresult 2>&1 | xcbeautify --renderer github-actions
+
+    - name: Sign-in nudge tests, 50 times
+      continue-on-error: true
+      run: |
+        set -o pipefail
+        xcrun xcodebuild -derivedDataPath "$DERIVED_DATA" test-without-building -scheme QuranEngine-Package \
+          -sdk iphonesimulator -destination "id=$TEST_SIMULATOR" \
+          -only-testing:FeaturesSupportTests/SyncSignInNudgeTests \
+          -test-iterations 50 \
+          -resultBundlePath results/sign-in-nudge.xcresult 2>&1 | xcbeautify --renderer github-actions
+
+    - name: Summarize
+      if: always()
+      run: |
+        for bundle in results/*.xcresult; do
+          name="$(basename "$bundle" .xcresult)"
+          xcrun xcresulttool get test-results summary --path "$bundle" --compact > "results/$name.summary.json" || true
+          xcrun xcresulttool get test-results tests --path "$bundle" --compact > "results/$name.tests.json" || true
+          echo "== $name"
+          cat "results/$name.summary.json"
+          echo
+          echo "failed result nodes: $(grep -o '"result":"Failed"' "results/$name.tests.json" | wc -l | tr -d ' ')," \
+            "passed result nodes: $(grep -o '"result":"Passed"' "results/$name.tests.json" | wc -l | tr -d ' ')"
+        done
+
+    - name: Upload summaries
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: flaky-check-summaries
+        path: results/*.json
+        if-no-files-found: ignore
